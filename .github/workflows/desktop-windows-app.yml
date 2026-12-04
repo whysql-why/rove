@@ -1,19 +1,25 @@
 name: Rove desktop (Windows installer)
 
-# Builds the Rove desktop app on a GitHub-hosted Windows machine and uploads
-# the installers: a setup .exe (NSIS) and an .msi. Start it from the Actions
-# tab ("Run workflow"). Unsigned: Windows SmartScreen asks "More info →
-# Run anyway" the first time.
+# Builds the Rove desktop app on a GitHub-hosted Windows machine and publishes
+# the installers -- a setup .exe (NSIS) and an .msi -- as a GitHub Release for
+# the pushed commit, plus a workflow artifact. Every push makes a release; the
+# tag carries the app version and the short commit SHA so tags never collide.
+# Can also be started by hand from the Actions tab ("Run workflow").
+# Unsigned: Windows SmartScreen asks "More info -> Run anyway" the first time.
 
 on:
+  push:
+    branches: ['**']
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
+# Every commit gets its own release, so a new push must not cancel the run in
+# flight; each ref still builds one at a time.
 concurrency:
   group: desktop-windows-app-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   # .cargo/config.toml points CMAKE at the Mac's Homebrew cmake.
@@ -71,6 +77,35 @@ jobs:
           # The prebuilt engine, so scripts/build-rove-windows.bat can skip building it.
           Copy-Item src-tauri/binaries/rove-session-worker-x86_64-pc-windows-msvc.exe $env:RUNNER_TEMP/out/rove-session-worker-windows-x64.exe
           Get-ChildItem $env:RUNNER_TEMP/out
+
+      - name: Name this build
+        id: meta
+        shell: pwsh
+        run: |
+          $config = Get-Content desktop/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          $sha = '${{ github.sha }}'.Substring(0, 7)
+          "version=$($config.version)" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          "tag=v$($config.version)-$sha" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+          "title=Rove $($config.version) ($sha)" | Out-File -Append -Encoding utf8 $env:GITHUB_OUTPUT
+
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
+          body: |
+            Built from commit ${{ github.sha }} on `${{ github.ref_name }}`.
+
+            - `Rove_${{ steps.meta.outputs.version }}_x64-setup.exe` — the installer (NSIS).
+            - `Rove_${{ steps.meta.outputs.version }}_x64_en-US.msi` — the MSI package.
+            - `rove-session-worker-windows-x64.exe` — the prebuilt engine.
+
+            The installers are unsigned, so Windows SmartScreen asks
+            "More info -> Run anyway" the first time.
+          files: ${{ runner.temp }}/out/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
 
       - uses: actions/upload-artifact@v4
         with:
