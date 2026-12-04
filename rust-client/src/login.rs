@@ -249,8 +249,8 @@ pub fn player_join_info(
             "UserAgentStr",
             Value::String("RobloxProtocolResearch/0.1 (macOS)".to_owned()),
         ),
-        ("OsPlatform", Value::String("OSX".to_owned())),
-        ("OsPlatformName", Value::String("MacOS".to_owned())),
+        ("OsPlatform", Value::String("Android".to_owned())),
+        ("OsPlatformName", Value::String("Android".to_owned())),
         ("ClientRobloxChannel", Value::String(String::new())),
     ] {
         insert_or_replace(&mut result, key, value);
@@ -472,70 +472,65 @@ pub fn ticket_hash(data: &[u8], seed: u32) -> u32 {
     hash ^ (hash >> 16)
 }
 
-/// Public client checksum permutation used in packet 138.
-pub fn ticket_checksum(mut value: u32) -> u32 {
-    let seed = BUILD_SEED;
-    let constant = 0x557b_b5d7;
-    let flags = seed.wrapping_mul(0x0729_bbaa) & 0xffff;
-    value = ror32(
-        value.wrapping_add(constant),
-        if flags & 2 != 0 { 25 } else { 7 },
+/// Public client checksum permutation used in packet 138, transcribed from the
+/// native client: the flags multiply by -17506 (not the profile's fingerprint
+/// multiplier) and there is no trailing negation. Validated against captures.
+pub fn ticket_checksum(value: u32) -> u32 {
+    const SEED: u32 = BUILD_SEED;
+    const C: u32 = 0x557b_b5d7;
+    let flags = (-17_506i32 as u32).wrapping_mul(SEED) & 0xffff;
+    let v13 = rol32(
+        value.wrapping_add(C),
+        if flags & 2 != 0 { 7 } else { 25 },
+    )
+    .wrapping_add(if flags & 4 != 0 {
+        SEED.wrapping_neg()
+    } else {
+        C.wrapping_neg()
+    });
+    let v18 = v13.wrapping_mul(if flags & 8 != 0 { SEED } else { C });
+    let v15 = if flags & 0x20 != 0 { SEED } else { C };
+    let v16 = if flags & 0x40 != 0 { SEED } else { C };
+    let v20 = rol32(
+        v16 ^ v15.wrapping_sub(rol32(v18, if flags & 0x10 != 0 { 13 } else { 19 })),
+        (2 * ((flags & 0xff) >> 7)) + 15,
     );
-    value = value.wrapping_sub(if flags & 4 != 0 { seed } else { constant });
-    let factor = if flags & 8 != 0 { seed } else { constant };
-    value = ror32(
-        value.wrapping_mul(factor),
-        if flags & 0x10 != 0 { 19 } else { 13 },
+    let v11 = if flags & 0x100 != 0 {
+        SEED
+    } else {
+        SEED.wrapping_neg()
+    };
+    let v22 = if flags & 0x200 != 0 {
+        v11.wrapping_add(C)
+    } else {
+        v11.wrapping_sub(C)
+    };
+    let v25 = rol32(
+        v20.wrapping_add(v22),
+        if flags & 0x400 != 0 { 23 } else { 9 },
     );
-    let left = if flags & 0x20 != 0 { seed } else { constant };
-    let right = if flags & 0x40 != 0 { seed } else { constant };
-    value = right ^ left.wrapping_sub(value);
-    value = ror32(value, if flags & 0x80 != 0 { 15 } else { 17 });
-    value = value
-        .wrapping_add(if flags & 0x100 != 0 {
-            seed
-        } else {
-            seed.wrapping_neg()
-        })
-        .wrapping_add(if flags & 0x200 != 0 {
-            constant
-        } else {
-            constant.wrapping_neg()
-        });
-    value = ror32(value, if flags & 0x400 != 0 { 9 } else { 23 });
-    if flags & 0x800 != 0 {
-        value = value.wrapping_neg();
-    }
-    value = seed.wrapping_add(value);
-    if flags & 0x1000 != 0 {
-        value = value.wrapping_neg();
-    }
-    value = ror32(
-        value.wrapping_add(constant),
-        if flags & 0x2000 != 0 { 3 } else { 29 },
-    );
-    value ^= if flags & 0x4000 != 0 { seed } else { constant };
-    if flags & 0x8000 == 0 {
-        value = value.wrapping_neg();
-    }
-    value
+    let v27 = SEED.wrapping_add(if flags & 0x800 != 0 {
+        v25.wrapping_neg()
+    } else {
+        v25
+    });
+    let v29 = (if flags & 0x1000 != 0 {
+        v27.wrapping_neg()
+    } else {
+        v27
+    })
+    .wrapping_add(C);
+    let v31 = rol32(v29, if flags & 0x2000 != 0 { 29 } else { 3 });
+    (if flags & 0x4000 != 0 { SEED } else { C }) ^ v31
 }
 
 fn build_identifier() -> String {
-    // The issued build id, not an invented one: the server compares it.
-    let mut identifier = String::from("791c3f9ef0857460f52862b6c4b3a6c96009be11");
-    identifier.push('!');
-    for shift in [0, 8, 16, 24] {
-        for (index, word) in [0x85cb_1f5e_u32, 0xbf90_7b98, 0x016e_a8de, 0x85cb_1f5e]
-            .iter()
-            .enumerate()
-        {
-            let mask = if index == 0 { 0xdf } else { 0xff };
-            identifier.push_str(&format!("{:02x}", (word >> shift) & mask));
-        }
-    }
-    identifier.push('.');
-    identifier
+    // The 74-byte join descriptor the native client sends: build id, "!",
+    // key, ".". Pinned byte-for-byte against native captures; it is a fixed
+    // string, not something derived from the session's version words.
+    String::from(
+        "2e427f51c4dab762fe9e3471c6cfa1650841723b!6e8e47e92778f00efbb13c7bb151ea88.",
+    )
 }
 
 fn issued_string<'a>(join: &'a Value, field: &'static str) -> Result<&'a str, LoginCodecError> {
@@ -568,7 +563,7 @@ pub fn ticket_packet(join: &Value) -> Result<Vec<u8>, LoginCodecError> {
     packet.extend_from_slice(&encode_string(ticket)?);
     packet.extend_from_slice(&VERSION.to_le_bytes());
     packet.extend_from_slice(&encode_string(&build_identifier())?);
-    packet.extend_from_slice(&encode_string("OSX")?);
+    packet.extend_from_slice(&encode_string("Android")?);
     packet.extend_from_slice(&encode_string("?")?);
     packet.extend_from_slice(&encode_unsigned(u64::from(checksum))?);
     packet.extend_from_slice(&encode_unsigned(u64::from(
@@ -596,7 +591,7 @@ pub fn verification_packet() -> Result<Vec<u8>, LoginCodecError> {
     Ok(verification_with_nonce(nonce))
 }
 fn verification_with_nonce(nonce:u32)->Vec<u8> {
-    let constant=0x1f5e_a79eu32 ^ 0x1149_6016;
+    let constant=0x63e2_5f26u32;
     let value=(u64::from(nonce)<<32)|u64::from(nonce^constant);
     let mut packet=vec![146];packet.extend(encode_signed(value as i64));packet
 }
