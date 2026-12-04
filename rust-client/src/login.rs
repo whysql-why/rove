@@ -601,6 +601,15 @@ pub fn ticket_checksum(value: u32) -> u32 {
     (if flags & 0x4000 != 0 { SEED } else { C }) ^ v31
 }
 
+/// Lowercase hex used by the join-burst diagnostic.
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push_str(&format!("{byte:02x}"));
+    }
+    text
+}
+
 fn build_identifier() -> String {
     // The 74-byte join descriptor the native client sends: build id, "!",
     // key, ".". Pinned byte-for-byte against native captures; it is a fixed

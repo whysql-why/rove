@@ -503,6 +503,9 @@ impl IssuedJoinAllocation {
         let encode = || -> Result<Vec<Vec<u8>>, crate::login::LoginCodecError> {
             Ok(vec![
                 crate::login::issued_early_auth(ticket)?,
+                // Native opens the join with the early-auth record, then the
+                // (empty) follow-up record, then the join description.
+                vec![0xa7, 0x00, 0x00],
                 crate::login::protocol_sync(
                     &self.game_join_fields,
                     self.game_join_ticket.as_ref(),
@@ -513,7 +516,21 @@ impl IssuedJoinAllocation {
                 crate::login::server_id_packet(),
             ])
         };
-        encode().map_err(|_| SessionError::new("Issued game login fields could not be encoded"))
+        let packets =
+            encode().map_err(|_| SessionError::new("Issued game login fields could not be encoded"))?;
+        // Diagnostic: ROVE_DUMP_JOIN=<file> writes the login burst as hex so it
+        // can be diffed against a capture.
+        if let Ok(path) = std::env::var("ROVE_DUMP_JOIN") {
+            let mut text = String::new();
+            for (index, packet) in packets.iter().enumerate() {
+                text.push_str(&format!("{index} "));
+                text.push_str(&crate::login::hex_lower(packet));
+                text.push('
+');
+            }
+            let _ = std::fs::write(path, text);
+        }
+        Ok(packets)
     }
 }
 impl fmt::Debug for IssuedJoinAllocation {
