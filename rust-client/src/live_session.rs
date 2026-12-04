@@ -3963,7 +3963,7 @@ pub fn run_with_options(
                         if let Ok(path)=std::env::var("ROVE_DUMP_RX") {
                             use std::io::Write as _;
                             if let Ok(mut file)=std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                                let _=writeln!(file,"{} {} {}",message.application,message.channel,crate::login::hex_lower(&message.payload));
+                                let _=writeln!(file,"{} {} {}",app,channel,crate::login::hex_lower(&datagram.payload));
                             }
                         }
                         if app==6 {
