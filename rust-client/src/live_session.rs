@@ -3919,6 +3919,12 @@ pub fn run_with_options(
                             ping_telemetry.observe_packet(4,&message.payload[17..]);
                         }
                         received+=1;last_received=Instant::now();
+                        if let Ok(path)=std::env::var("ROVE_DUMP_RX") {
+                            use std::io::Write as _;
+                            if let Ok(mut file)=std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                                let _=writeln!(file,"{} {} {}",message.application,message.channel,crate::login::hex_lower(&message.payload));
+                            }
+                        }
                         if message.channel==CONTROL_CHANNEL {
                             if message.payload.first()==Some(&2) {
                                 let (app,channel,wire)=parse_control_open(&message.payload).map_err(|_| "channel-announcement-rejected")?;
@@ -3954,6 +3960,12 @@ pub fn run_with_options(
                             ping_telemetry.observe_packet(4,&datagram.payload[17..]);
                         }
                         received+=1;last_received=Instant::now();
+                        if let Ok(path)=std::env::var("ROVE_DUMP_RX") {
+                            use std::io::Write as _;
+                            if let Ok(mut file)=std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                                let _=writeln!(file,"{} {} {}",message.application,message.channel,crate::login::hex_lower(&message.payload));
+                            }
+                        }
                         if app==6 {
                             *time_sync_channel_frames.entry(channel).or_default()+=1;
                             if matches!(channel,1..=3)
