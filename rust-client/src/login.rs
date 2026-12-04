@@ -10,7 +10,7 @@ use std::{fmt, str};
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 const BUILD_SEED: u32 = 1_899_451_957;
 const VERSION: u32 = 36;
-const SUPPORTED_BYTECODE: &[u8] = &[3, 6, 9, 13, 14];
+const SUPPORTED_BYTECODE: &[u8] = &[6, 9, 13, 14];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LoginCodecError(&'static str);
