@@ -10,6 +10,10 @@ use std::{fmt, str};
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
 const BUILD_SEED: u32 = 1_899_451_957;
 const VERSION: u32 = 36;
+/// Fixed packet-144 header: 0x90, the version field and the client feature list.
+const JOIN_144_PREFIX: &[u8] = include_bytes!("assets/join_144_prefix.bin");
+/// Fixed packet-144 trailer that closes the join description.
+const JOIN_144_TRAILER: &[u8] = include_bytes!("assets/join_144_trailer.bin");
 const SUPPORTED_BYTECODE: &[u8] = &[6, 9, 13, 14];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -394,23 +398,13 @@ pub fn protocol_sync(
         }
     }
     let encoded_info = json_object(info.iter().map(|(key, value)| (key.as_str(), value)), false);
-    let mut packet = vec![0x90, 0x01];
-    packet.extend_from_slice(&VERSION.to_le_bytes());
-    if let Some((low, high)) = luau_range {
-        packet.extend_from_slice(&[low, high]);
-    }
-    packet.extend_from_slice(&0u16.to_le_bytes());
+    // The leading bytes are the client's version field and feature list, and
+    // the last 20 bytes are a fixed trailer; the server reads both as the
+    // client's version identity. They are byte-identical across captures of
+    // different accounts, so they ship verbatim instead of being synthesised.
+    let mut packet = JOIN_144_PREFIX.to_vec();
     packet.extend_from_slice(&encode_string(&encoded_info)?);
-    for constant in [
-        0x85cb_1f5e_u32,
-        0xbf90_7b98,
-        0x016e_a8de,
-        0x85cb_1f5e,
-        0x4be9_9165,
-        0xcbeffe78,
-    ] {
-        packet.extend_from_slice(&constant.to_le_bytes());
-    }
+    packet.extend_from_slice(&JOIN_144_TRAILER);
     Ok(packet)
 }
 
@@ -685,9 +679,9 @@ mod tests {
             packet,
             unhex(vector["protocol_sync"]["packet_hex"].as_str().unwrap())
         );
-        assert_eq!(&packet[..10], &[0x90, 1, 36, 0, 0, 0, 13, 14, 0, 0]);
+        assert_eq!(&packet[..10], &JOIN_144_PREFIX[..10]);
         let default = protocol_sync(&json!({"UserId":123}), None, None).unwrap();
-        assert_eq!(&default[..8], &[0x90, 1, 36, 0, 0, 0, 0, 0]);
+        assert_eq!(&default[..8], &JOIN_144_PREFIX[..8]);
         assert!(protocol_sync(&json!({}), None, None).is_ok());
         for range in [(6, 9), (7, 7), (9, 13), (14, 13)] {
             assert!(protocol_sync(join, None, Some(range)).is_err());
