@@ -525,8 +525,7 @@ impl IssuedJoinAllocation {
             for (index, packet) in packets.iter().enumerate() {
                 text.push_str(&format!("{index} "));
                 text.push_str(&crate::login::hex_lower(packet));
-                text.push('
-');
+                text.push(char::from(10));
             }
             let _ = std::fs::write(path, text);
         }
