@@ -3602,6 +3602,8 @@ pub fn run_with_options(
     let packets = issued
         .game_login_packets(Some((13, 14)))
         .map_err(|e| e.to_string())?;
+    // The 0x9B challenge program mixes in game.JobId.
+    let challenge_job = issued.game_id.clone().unwrap_or_default();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -3946,6 +3948,11 @@ pub fn run_with_options(
                                 application_close=Some(reason);return Ok(());
                             }
                         } else {
+                            if message.channel==1 && message.payload.first()==Some(&0x9b) {
+                                if let Some(response)=crate::anti_cheat::answer(&message.payload,&challenge_job) {
+                                    sender.send(4,1,&response).await.map_err(|_|"challenge-send-failed")?;
+                                }
+                            }
                             pending_world=Some(message);
                         }
                     }

@@ -7,6 +7,7 @@ pub(crate) const EXECUTOR_VERSION: &str = "1.00";
 pub const EXECUTOR_USER_AGENT: &str = "Rove/1.00";
 pub mod account_auth;
 pub mod allocation;
+pub mod anti_cheat;
 pub mod client_version;
 pub mod asset_crypto;
 mod animation_queue;
