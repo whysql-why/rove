@@ -8,9 +8,9 @@ use serde_json::Value;
 use std::{fmt, str};
 
 pub const MAX_FRAME: usize = 8 * 1024 * 1024;
-const BUILD_SEED: u32 = 1_966_058_251;
+const BUILD_SEED: u32 = 1_899_451_957;
 const VERSION: u32 = 36;
-const SUPPORTED_BYTECODE: &[u8] = &[6, 9, 13, 14];
+const SUPPORTED_BYTECODE: &[u8] = &[3, 6, 9, 13, 14];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LoginCodecError(&'static str);
@@ -404,9 +404,9 @@ pub fn protocol_sync(
     for constant in [
         0x85cb_1f5e_u32,
         0xbf90_7b98,
-        0x8ab1_a79e,
+        0x016e_a8de,
         0x85cb_1f5e,
-        0x1149_6016,
+        0x4be9_9165,
         0xcbeffe78,
     ] {
         packet.extend_from_slice(&constant.to_le_bytes());
@@ -522,19 +522,11 @@ pub fn ticket_checksum(mut value: u32) -> u32 {
 }
 
 fn build_identifier() -> String {
-    let mut identifier = String::from("2p2q778rnqo4263sp76os47q2s3s6717ro2nsr41")
-        .chars()
-        .map(|character| match character {
-            'a'..='m' => ((character as u8) + 13) as char,
-            'n'..='z' => ((character as u8) - 13) as char,
-            'A'..='M' => ((character as u8) + 13) as char,
-            'N'..='Z' => ((character as u8) - 13) as char,
-            other => other,
-        })
-        .collect::<String>();
+    // The issued build id, not an invented one: the server compares it.
+    let mut identifier = String::from("791c3f9ef0857460f52862b6c4b3a6c96009be11");
     identifier.push('!');
     for shift in [0, 8, 16, 24] {
-        for (index, word) in [0x85cb_1f5e_u32, 0xbf90_7b98, 0x8ab1_a79e, 0x6133_538c]
+        for (index, word) in [0x85cb_1f5e_u32, 0xbf90_7b98, 0x016e_a8de, 0x85cb_1f5e]
             .iter()
             .enumerate()
         {

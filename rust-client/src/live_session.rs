@@ -3600,7 +3600,7 @@ pub fn run_with_options(
     auth.set_integrity(integrity.clone());
     // Encoding and credential validation occur before the socket opens.
     let packets = issued
-        .game_login_packets(Some((13, 14)))
+        .game_login_packets(Some((3, 14)))
         .map_err(|e| e.to_string())?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
