@@ -47,13 +47,13 @@ pub fn valid_version(text: &str) -> bool {
             .all(|part| !part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Full `User-Agent` for a Roblox desktop client on this platform.
+/// Full `User-Agent` the native client sends. It is exactly `Roblox/WinInet`:
+/// the game client does not advertise a build here, and gamejoin classifies the
+/// joining platform from this value, so a `RobloxApp/... (WindowsPlayer)` agent
+/// made the server issue a Windows-profile ticket while the join packets claim
+/// the Android client.
 pub fn user_agent() -> String {
-    format!(
-        "Roblox/WinInet RobloxApp/{} ({})",
-        current_version(),
-        PLATFORM
-    )
+    String::from("Roblox/WinInet")
 }
 
 /// Current best-known version: live if fetched, else the fallback.
