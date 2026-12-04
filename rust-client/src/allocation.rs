@@ -529,6 +529,21 @@ impl IssuedJoinAllocation {
             }
             let _ = std::fs::write(path, text);
         }
+        let mut packets = packets;
+        // Diagnostic: ROVE_SKIP_LOGIN=0,3 withholds join-burst packets so the
+        // server's reaction to a missing packet can be observed.
+        if let Ok(list) = std::env::var("ROVE_SKIP_LOGIN") {
+            let skip: Vec<usize> = list
+                .split(',')
+                .filter_map(|part| part.trim().parse().ok())
+                .collect();
+            packets = packets
+                .into_iter()
+                .enumerate()
+                .filter(|(index, _)| !skip.contains(index))
+                .map(|(_, packet)| packet)
+                .collect();
+        }
         Ok(packets)
     }
 }
