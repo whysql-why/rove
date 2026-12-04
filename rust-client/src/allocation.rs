@@ -505,7 +505,7 @@ impl IssuedJoinAllocation {
                 crate::login::issued_early_auth(ticket)?,
                 // Native opens the join with the early-auth record, then the
                 // (empty) follow-up record, then the join description.
-                vec![0xa7, 0x00, 0x00],
+                crate::login::script_hash_record().to_vec(),
                 crate::login::protocol_sync(
                     &self.game_join_fields,
                     self.game_join_ticket.as_ref(),

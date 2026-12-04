@@ -16,6 +16,8 @@ const JOIN_144_PREFIX: &[u8] = include_bytes!("assets/join_144_prefix.bin");
 const JOIN_144_TRAILER: &[u8] = include_bytes!("assets/join_144_trailer.bin");
 /// Captured packet-144 field body: the native client's full join description.
 const JOIN_144_BODY: &[u8] = include_bytes!("assets/join_144_body.json");
+/// Native script-hash queue record sent as packet 167 before packet 144.
+const SCRIPT_HASH_RECORD: &[u8] = include_bytes!("assets/a7_script_queue.bin");
 /// Native field order for packet 144; the server reads the version fields in
 /// place, so the body keeps this order and falls back to the captured value
 /// for anything the issued join does not provide.
@@ -438,13 +440,16 @@ fn json_value(value: &Value, ensure_ascii: bool) -> String {
 
 /// Build the packet-144 body from the captured native description, overlaid
 /// with the values from this session's issued join.
-fn join_144_body(info: &[(String, Value)]) -> Result<String, LoginCodecError> {
+fn join_144_body(
+    info: &[(String, Value)],
+    join_ticket: Option<&Value>,
+) -> Result<String, LoginCodecError> {
     let template: Value = serde_json::from_slice(JOIN_144_BODY)
         .map_err(|_| LoginCodecError::new("Invalid embedded join description"))?;
     let template = template
         .as_object()
         .ok_or_else(|| LoginCodecError::new("Invalid embedded join description"))?;
-    let mut ordered: Vec<(String, Value)> = Vec::with_capacity(template.len());
+    let mut values: Vec<(String, Value)> = Vec::with_capacity(template.len());
     for name in JOIN_144_FIELD_ORDER {
         let value = info
             .iter()
@@ -452,18 +457,95 @@ fn join_144_body(info: &[(String, Value)]) -> Result<String, LoginCodecError> {
             .map(|(_, value)| value.clone())
             .or_else(|| template.get(name).cloned());
         if let Some(value) = value {
-            ordered.push((name.to_owned(), value));
+            values.push((name.to_owned(), value));
+        }
+    }
+    // The server reports its own view of the client in SerializedClientFields;
+    // that view cannot be wrong, so it wins over the issued join values.
+    if let Some(serialized) = join_ticket
+        .and_then(|ticket| ticket.get("SerializedClientFields"))
+        .and_then(Value::as_str)
+    {
+        if let Ok(decoded) = STANDARD.decode(serialized) {
+            if let Ok(Value::Object(fields)) = serde_json::from_slice::<Value>(&decoded) {
+                for (name, value) in &fields {
+                    if matches!(name.as_str(), "__joinTicket" | "RandomSeed1" | "APIsecurityToken") {
+                        continue;
+                    }
+                    set_join_value(&mut values, name, value.clone());
+                    if name == "CountryCode" {
+                        set_join_value(&mut values, "CountryRegionCode", value.clone());
+                    }
+                }
+            }
         }
     }
     for (name, value) in info {
-        if !JOIN_144_FIELD_ORDER.contains(&name.as_str()) {
-            ordered.push((name.clone(), value.clone()));
+        if matches!(name.as_str(), "RandomSeed1" | "APIsecurityToken") {
+            set_join_value(&mut values, name, value.clone());
         }
     }
+    // Packet 144 carries the join ticket as a compact JSON string, not an object.
+    if let Some(ticket) = join_ticket {
+        let pairs: Vec<(&str, &Value)> = [
+            ("SerializedClientFields", ticket.get("SerializedClientFields")),
+            ("EncryptedServerFields", ticket.get("EncryptedServerFields")),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| (name, value)))
+        .collect();
+        if !pairs.is_empty() {
+            let inner = json_object(pairs.into_iter(), false);
+            set_join_value(&mut values, "__joinTicket", Value::String(inner));
+        }
+    }
+    set_join_value(&mut values, "UserAgentStr", Value::String("Roblox/WinInet".to_owned()));
+    set_join_value(
+        &mut values,
+        "ClientRobloxChannel",
+        Value::String("production".to_owned()),
+    );
+    if join_value_is_empty(&values, "ClientJoinData") {
+        set_join_value(
+            &mut values,
+            "ClientJoinData",
+            Value::String(r#"{"LaunchData":"","ReferredByPlayerId":0}"#.to_owned()),
+        );
+    }
+    if join_value_is_empty(&values, "GameJoinContext") {
+        set_join_value(&mut values, "GameJoinContext", Value::String("{}".to_owned()));
+    }
     Ok(json_object(
-        ordered.iter().map(|(key, value)| (key.as_str(), value)),
+        values.iter().map(|(key, value)| (key.as_str(), value)),
         false,
     ))
+}
+
+fn set_join_value(values: &mut Vec<(String, Value)>, name: &str, value: Value) {
+    if let Some((_, existing)) = values.iter_mut().find(|(key, _)| key.as_str() == name) {
+        *existing = value;
+    } else {
+        values.push((name.to_owned(), value));
+    }
+}
+
+fn join_value_is_empty(values: &[(String, Value)], name: &str) -> bool {
+    match values
+        .iter()
+        .find(|(key, _)| key.as_str() == name)
+        .map(|(_, value)| value)
+    {
+        None => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(Value::Null) => true,
+        Some(_) => false,
+    }
+}
+
+
+/// Native script-hash queue record (packet 167) sent before packet 144.
+pub fn script_hash_record() -> &'static [u8] {
+    SCRIPT_HASH_RECORD
 }
 
 /// Packet 144 with server-issued identity plus an optional static-reader range.
@@ -480,7 +562,7 @@ pub fn protocol_sync(
             ));
         }
     }
-    let encoded_info = join_144_body(&info)?;
+    let encoded_info = join_144_body(&info, join_ticket)?;
     // The leading bytes are the client's version field and feature list, and
     // the last 20 bytes are a fixed trailer; the server reads both as the
     // client's version identity. They are byte-identical across captures of
