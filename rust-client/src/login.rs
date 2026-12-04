@@ -14,6 +14,59 @@ const VERSION: u32 = 36;
 const JOIN_144_PREFIX: &[u8] = include_bytes!("assets/join_144_prefix.bin");
 /// Fixed packet-144 trailer that closes the join description.
 const JOIN_144_TRAILER: &[u8] = include_bytes!("assets/join_144_trailer.bin");
+/// Captured packet-144 field body: the native client's full join description.
+const JOIN_144_BODY: &[u8] = include_bytes!("assets/join_144_body.json");
+/// Native field order for packet 144; the server reads the version fields in
+/// place, so the body keeps this order and falls back to the captured value
+/// for anything the issued join does not provide.
+const JOIN_144_FIELD_ORDER: [&str; 46] = [
+    "UserId",
+    "UserAgentStr",
+    "VerifiedAMP",
+    "WhoCanWhisperChatWithMeInExperiences",
+    "VrDevice",
+    "IsTeleportedIn",
+    "FollowUserId",
+    "HasVerifiedBadge",
+    "SuperSafeChat",
+    "UdmuxToken",
+    "ClientDeviceRamMegabytes",
+    "DisplayName",
+    "PartyId",
+    "UserName",
+    "TextChatRestrictionStatus",
+    "VoiceMutingPlatformType",
+    "GameChatType",
+    "CharacterAppearance",
+    "RandomSeed1",
+    "PreviousUniverseId",
+    "AgeChecked",
+    "UserIdMode",
+    "PrivateServerID",
+    "DomainUserId",
+    "AccountAge",
+    "PrivateServerOwnerID",
+    "ServerClaimedTime",
+    "HasRobloxSubscription",
+    "ClientRobloxChannel",
+    "APIsecurityToken",
+    "Locale2IdRef",
+    "LocaleIdInternal",
+    "Locale2Info",
+    "MatchmakingAttributes",
+    "LocaleId",
+    "MembershipType",
+    "CountryRegionCode",
+    "OsPlatform",
+    "OsPlatformName",
+    "ClientRobloxVersion",
+    "CharacterAppearanceId",
+    "RawJoinData",
+    "ClientJoinData",
+    "GameJoinContext",
+    "__joinTicket",
+    "IsUnder13",
+];
 const SUPPORTED_BYTECODE: &[u8] = &[6, 9, 13, 14];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -383,6 +436,36 @@ fn json_value(value: &Value, ensure_ascii: bool) -> String {
     }
 }
 
+/// Build the packet-144 body from the captured native description, overlaid
+/// with the values from this session's issued join.
+fn join_144_body(info: &[(String, Value)]) -> Result<String, LoginCodecError> {
+    let template: Value = serde_json::from_slice(JOIN_144_BODY)
+        .map_err(|_| LoginCodecError::new("Invalid embedded join description"))?;
+    let template = template
+        .as_object()
+        .ok_or_else(|| LoginCodecError::new("Invalid embedded join description"))?;
+    let mut ordered: Vec<(String, Value)> = Vec::with_capacity(template.len());
+    for name in JOIN_144_FIELD_ORDER {
+        let value = info
+            .iter()
+            .find(|(key, _)| key.as_str() == name)
+            .map(|(_, value)| value.clone())
+            .or_else(|| template.get(name).cloned());
+        if let Some(value) = value {
+            ordered.push((name.to_owned(), value));
+        }
+    }
+    for (name, value) in info {
+        if !JOIN_144_FIELD_ORDER.contains(&name.as_str()) {
+            ordered.push((name.clone(), value.clone()));
+        }
+    }
+    Ok(json_object(
+        ordered.iter().map(|(key, value)| (key.as_str(), value)),
+        false,
+    ))
+}
+
 /// Packet 144 with server-issued identity plus an optional static-reader range.
 pub fn protocol_sync(
     join: &Value,
@@ -397,7 +480,7 @@ pub fn protocol_sync(
             ));
         }
     }
-    let encoded_info = json_object(info.iter().map(|(key, value)| (key.as_str(), value)), false);
+    let encoded_info = join_144_body(&info)?;
     // The leading bytes are the client's version field and feature list, and
     // the last 20 bytes are a fixed trailer; the server reads both as the
     // client's version identity. They are byte-identical across captures of
