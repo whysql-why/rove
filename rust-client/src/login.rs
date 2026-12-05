@@ -725,20 +725,26 @@ pub fn ticket_packet(join: &Value) -> Result<Vec<u8>, LoginCodecError> {
     let user_id = issued_user_id(join)?;
     let ticket = issued_string(join, "ClientTicket")?;
     let session_id = issued_string(join, "SessionId")?;
+    // Diagnostic switches (ROVE_8A=<variant>) used to isolate which field the
+    // server validates; empty means send the native layout unchanged.
+    let variant = std::env::var("ROVE_8A").unwrap_or_default();
+    let protocol_version = if variant == "ver18" { 18u32 } else { VERSION };
+    let platform = if variant == "noplat" { "" } else { "Android" };
+    let session_json = if variant == "nojson" { "" } else { session_id };
     let checksum = ticket_checksum(ticket_hash(ticket.as_bytes(), 1));
     let mut packet = vec![0x8a];
     packet.extend_from_slice(&encode_signed(user_id));
     packet.extend_from_slice(&encode_string(ticket)?);
-    packet.extend_from_slice(&VERSION.to_le_bytes());
+    packet.extend_from_slice(&protocol_version.to_le_bytes());
     packet.extend_from_slice(&encode_string(&build_identifier())?);
-    packet.extend_from_slice(&encode_string("Android")?);
+    packet.extend_from_slice(&encode_string(platform)?);
     packet.extend_from_slice(&encode_string("?")?);
     packet.extend_from_slice(&encode_unsigned(u64::from(checksum))?);
     packet.extend_from_slice(&encode_unsigned(u64::from(
         checksum.wrapping_sub(195_948_557),
     ))?);
     packet.extend_from_slice(&encode_string("")?);
-    packet.extend_from_slice(&encode_string(session_id)?);
+    packet.extend_from_slice(&encode_string(session_json)?);
     packet.extend_from_slice(&0xc001_cafeu32.to_le_bytes());
     Ok(packet)
 }
