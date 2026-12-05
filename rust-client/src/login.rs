@@ -499,6 +499,11 @@ fn join_144_body(
             set_join_value(&mut values, "__joinTicket", Value::String(inner));
         }
     }
+    set_join_value(
+        &mut values,
+        "ClientRobloxVersion",
+        Value::String(client_roblox_version()),
+    );
     set_join_value(&mut values, "UserAgentStr", Value::String("Roblox/WinInet".to_owned()));
     set_join_value(
         &mut values,
@@ -519,6 +524,13 @@ fn join_144_body(
         values.iter().map(|(key, value)| (key.as_str(), value)),
         false,
     ))
+}
+
+/// The Roblox app version this client reports. The captured description still
+/// carries a months-old build, and the game server answers WrongVersion when the
+/// reported app version is behind the deployment the place runs.
+fn client_roblox_version() -> String {
+    std::env::var("ROVE_CLIENT_VERSION").unwrap_or_else(|_| String::from("2.748.1527"))
 }
 
 fn set_join_value(values: &mut Vec<(String, Value)>, name: &str, value: Value) {
