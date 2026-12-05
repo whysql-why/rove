@@ -728,10 +728,21 @@ pub fn ticket_packet(join: &Value) -> Result<Vec<u8>, LoginCodecError> {
     // Diagnostic switches (ROVE_8A=<variant>) used to isolate which field the
     // server validates; empty means send the native layout unchanged.
     let variant = std::env::var("ROVE_8A").unwrap_or_default();
+    // The join request's version word tracks the ticket's own protocol
+    // version: the native capture carried ticket version 17 with word 36.
+    let ticket_version = ticket
+        .rsplit(';')
+        .next()
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(0);
     let protocol_version = std::env::var("ROVE_8A_VER")
         .ok()
         .and_then(|value| value.parse::<u32>().ok())
-        .unwrap_or(if variant == "ver18" { 18 } else { VERSION });
+        .unwrap_or(if ticket_version > 0 {
+            ticket_version + 19
+        } else {
+            VERSION
+        });
     let platform = if variant == "noplat" { "" } else { "Android" };
     let session_json = if variant == "nojson" { "" } else { session_id };
     let flags = std::env::var("ROVE_8A_FLAGS")
@@ -747,9 +758,13 @@ pub fn ticket_packet(join: &Value) -> Result<Vec<u8>, LoginCodecError> {
     packet.extend_from_slice(&encode_string(platform)?);
     packet.extend_from_slice(&encode_string("?")?);
     packet.extend_from_slice(&encode_unsigned(u64::from(checksum))?);
-    packet.extend_from_slice(&encode_unsigned(u64::from(
-        checksum.wrapping_sub(195_948_557),
-    ))?);
+    let second = match std::env::var("ROVE_8A_C2").unwrap_or_default().as_str() {
+        "plain" => checksum,
+        "xor" => checksum ^ 195_948_557,
+        "add" => checksum.wrapping_add(195_948_557),
+        _ => checksum.wrapping_sub(195_948_557),
+    };
+    packet.extend_from_slice(&encode_unsigned(u64::from(second))?);
     packet.extend_from_slice(&encode_string("")?);
     packet.extend_from_slice(&encode_string(session_json)?);
     packet.extend_from_slice(&0xc001_cafeu32.to_le_bytes());
