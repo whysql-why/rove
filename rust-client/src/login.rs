@@ -172,8 +172,12 @@ pub fn issued_early_auth(ticket: &str) -> Result<Vec<u8>, LoginCodecError> {
             "Unsupported issued authentication field sizes",
         ));
     }
+    let version = std::env::var("ROVE_A8_VER")
+        .ok()
+        .and_then(|value| value.parse::<u8>().ok())
+        .unwrap_or(version as u8);
     let mut packet = Vec::with_capacity(first.len() + second.len() + 4);
-    packet.extend_from_slice(&[0xa8, version as u8, first.len() as u8]);
+    packet.extend_from_slice(&[0xa8, version, first.len() as u8]);
     packet.extend_from_slice(&first);
     packet.push(second.len() as u8);
     packet.extend_from_slice(&second);
@@ -581,7 +585,11 @@ pub fn protocol_sync(
     // different accounts, so they ship verbatim instead of being synthesised.
     let mut packet = JOIN_144_PREFIX.to_vec();
     packet.extend_from_slice(&encode_string(&encoded_info)?);
-    packet.extend_from_slice(&JOIN_144_TRAILER);
+    match std::env::var("ROVE_90_TAIL").unwrap_or_default().as_str() {
+        "none" => {}
+        "zero" => packet.extend_from_slice(&[0u8; JOIN_144_TRAILER.len()]),
+        _ => packet.extend_from_slice(&JOIN_144_TRAILER),
+    }
     Ok(packet)
 }
 
