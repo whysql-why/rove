@@ -734,7 +734,11 @@ pub fn ticket_packet(join: &Value) -> Result<Vec<u8>, LoginCodecError> {
         .unwrap_or(if variant == "ver18" { 18 } else { VERSION });
     let platform = if variant == "noplat" { "" } else { "Android" };
     let session_json = if variant == "nojson" { "" } else { session_id };
-    let checksum = ticket_checksum(ticket_hash(ticket.as_bytes(), 1));
+    let flags = std::env::var("ROVE_8A_FLAGS")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(1);
+    let checksum = ticket_checksum(ticket_hash(ticket.as_bytes(), flags));
     let mut packet = vec![0x8a];
     packet.extend_from_slice(&encode_signed(user_id));
     packet.extend_from_slice(&encode_string(ticket)?);
