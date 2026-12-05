@@ -728,7 +728,10 @@ pub fn ticket_packet(join: &Value) -> Result<Vec<u8>, LoginCodecError> {
     // Diagnostic switches (ROVE_8A=<variant>) used to isolate which field the
     // server validates; empty means send the native layout unchanged.
     let variant = std::env::var("ROVE_8A").unwrap_or_default();
-    let protocol_version = if variant == "ver18" { 18u32 } else { VERSION };
+    let protocol_version = std::env::var("ROVE_8A_VER")
+        .ok()
+        .and_then(|value| value.parse::<u32>().ok())
+        .unwrap_or(if variant == "ver18" { 18 } else { VERSION });
     let platform = if variant == "noplat" { "" } else { "Android" };
     let session_json = if variant == "nojson" { "" } else { session_id };
     let checksum = ticket_checksum(ticket_hash(ticket.as_bytes(), 1));
